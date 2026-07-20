@@ -45,7 +45,14 @@ export class Metadata {
   number: string;
   delay?: number;
   quoted?: Quoted;
-  linkPreview?: boolean;
+  linkPreview?: boolean | {
+  title?: string;
+  description?: string;
+  canonicalUrl?: string;
+  matchedText?: string;
+  jpegThumbnail?: string;
+};
+
   mentionsEveryOne?: boolean;
   mentioned?: string[];
   encoding?: boolean;
