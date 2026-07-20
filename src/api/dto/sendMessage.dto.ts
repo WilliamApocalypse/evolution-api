@@ -9,7 +9,12 @@ export class Options {
   delay?: number;
   presence?: WAPresence;
   quoted?: Quoted;
-  linkPreview?: boolean;
+  linkPreview?: boolean | {
+  title?: string; description?: string;
+  canonicalUrl?: string; matchedText?: string;
+  jpegThumbnail?: string; // base64 puro ou data URL
+};
+
   encoding?: boolean;
   mentionsEveryOne?: boolean;
   mentioned?: string[];
