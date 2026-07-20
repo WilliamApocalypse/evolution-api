@@ -2136,6 +2136,7 @@ export class BaileysStartupService extends ChannelStartupService {
     messageId?: string,
     ephemeralExpiration?: number,
     contextInfo?: any,
+    externalAdReplyOverride?: any,
     // participants?: GroupParticipant[],
   ) {
     sender = sender.toLowerCase();
@@ -2195,13 +2196,17 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     if (message['conversation']) {
+      const mergedContextInfo = {
+        ...(message['contextInfo'] || {}),
+        ...(externalAdReplyOverride ? { externalAdReply: externalAdReplyOverride } : {}),
+      };
       return await this.client.sendMessage(
         sender,
         {
           text: message['conversation'],
           mentions,
-          linkPreview: linkPreview,
-          contextInfo: message['contextInfo'],
+          linkPreview: externalAdReplyOverride ? false : linkPreview,
+          contextInfo: mergedContextInfo,
         } as unknown as AnyMessageContent,
         option as unknown as MiscMessageGenerationOptions,
       );
@@ -2339,24 +2344,42 @@ export class BaileysStartupService extends ChannelStartupService {
       }
 
       const rawLinkPreview: any = options?.linkPreview;
-let linkPreview: any;
-if (rawLinkPreview && typeof rawLinkPreview === 'object') {
-  const src = rawLinkPreview;
-  const thumb = src.jpegThumbnail || src.thumbnail;
-  linkPreview = {
-    'canonical-url': src.canonicalUrl || src['canonical-url'] || src.url,
-    'matched-text': src.matchedText || src['matched-text'] || src.canonicalUrl || src.url,
-    title: src.title,
-    description: src.description ?? '',
-    jpegThumbnail: thumb
-      ? (Buffer.isBuffer(thumb)
-          ? thumb
-          : Buffer.from(String(thumb).replace(/^data:image\/[^;]+;base64,/, ''), 'base64'))
-      : undefined,
-  };
-} else {
-  linkPreview = rawLinkPreview != false ? undefined : false;
-}
+      let linkPreview: any;
+      let externalAdReplyOverride: any;
+      if (rawLinkPreview && typeof rawLinkPreview === 'object') {
+        const src = rawLinkPreview;
+        const thumb = src.jpegThumbnail || src.thumbnail;
+        const jpegThumbnailBuffer = thumb
+          ? (Buffer.isBuffer(thumb)
+              ? thumb
+              : Buffer.from(String(thumb).replace(/^data:image\/[^;]+;base64,/, ''), 'base64'))
+          : undefined;
+
+        linkPreview = {
+          'canonical-url': src.canonicalUrl || src['canonical-url'] || src.url,
+          'matched-text': src.matchedText || src['matched-text'] || src.canonicalUrl || src.url,
+          title: src.title,
+          description: src.description ?? '',
+          jpegThumbnail: jpegThumbnailBuffer,
+        };
+
+        // Card grande no WhatsApp exige externalAdReply em contextInfo.
+        // Se veio imageUrl (URL pública) ou jpegThumbnail (buffer), monta o override.
+        if (src.imageUrl || jpegThumbnailBuffer) {
+          externalAdReplyOverride = {
+            title: src.title,
+            body: src.description ?? '',
+            mediaType: 1, // IMAGE
+            thumbnailUrl: src.imageUrl || src.thumbnailUrl || undefined,
+            thumbnail: jpegThumbnailBuffer,
+            sourceUrl: src.canonicalUrl || src['canonical-url'] || src.url,
+            renderLargerThumbnail: true,
+            showAdAttribution: false,
+          };
+        }
+      } else {
+        linkPreview = rawLinkPreview != false ? undefined : false;
+      }
 
 
       let quoted: WAMessage;
@@ -2411,6 +2434,8 @@ if (rawLinkPreview && typeof rawLinkPreview === 'object') {
           quoted,
           null,
           group?.ephemeralDuration,
+          undefined,
+          externalAdReplyOverride,
           // group?.participants,
         );
       } else {
@@ -2434,6 +2459,7 @@ if (rawLinkPreview && typeof rawLinkPreview === 'object') {
           null,
           undefined,
           contextInfo,
+          externalAdReplyOverride,
         );
       }
 
