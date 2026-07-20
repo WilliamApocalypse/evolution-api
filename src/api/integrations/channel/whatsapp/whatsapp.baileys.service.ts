@@ -2136,7 +2136,6 @@ export class BaileysStartupService extends ChannelStartupService {
     messageId?: string,
     ephemeralExpiration?: number,
     contextInfo?: any,
-    externalAdReplyOverride?: any,
     // participants?: GroupParticipant[],
   ) {
     sender = sender.toLowerCase();
@@ -2196,17 +2195,13 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     if (message['conversation']) {
-      const mergedContextInfo = {
-        ...(message['contextInfo'] || {}),
-        ...(externalAdReplyOverride ? { externalAdReply: externalAdReplyOverride } : {}),
-      };
       return await this.client.sendMessage(
         sender,
         {
           text: message['conversation'],
           mentions,
-          linkPreview: externalAdReplyOverride ? false : linkPreview,
-          contextInfo: mergedContextInfo,
+          linkPreview: linkPreview,
+          contextInfo: message['contextInfo'],
         } as unknown as AnyMessageContent,
         option as unknown as MiscMessageGenerationOptions,
       );
@@ -2345,15 +2340,38 @@ export class BaileysStartupService extends ChannelStartupService {
 
       const rawLinkPreview: any = options?.linkPreview;
       let linkPreview: any;
-      let externalAdReplyOverride: any;
       if (rawLinkPreview && typeof rawLinkPreview === 'object') {
         const src = rawLinkPreview;
         const thumb = src.jpegThumbnail || src.thumbnail;
-        const jpegThumbnailBuffer = thumb
+        let jpegThumbnailBuffer = thumb
           ? (Buffer.isBuffer(thumb)
               ? thumb
               : Buffer.from(String(thumb).replace(/^data:image\/[^;]+;base64,/, ''), 'base64'))
           : undefined;
+
+        // Card grande com aspect ratio 1:1: usa highQualityThumbnail via
+        // prepareWAMessageMedia com mediaTypeOverride 'thumbnail-link'.
+        // Essa rota respeita o aspect ratio da imagem enviada (ao contrário
+        // de externalAdReply + renderLargerThumbnail, que força 16:9).
+        let highQualityThumbnail: any;
+        const hqImageUrl = src.imageUrl || src.thumbnailUrl || src.originalThumbnailUrl;
+        if (hqImageUrl) {
+          try {
+            const { imageMessage } = await prepareWAMessageMedia(
+              { image: { url: hqImageUrl } } as any,
+              {
+                upload: this.client.waUploadToServer,
+                mediaTypeOverride: 'thumbnail-link',
+              } as any,
+            );
+            highQualityThumbnail = imageMessage || undefined;
+            if (imageMessage?.jpegThumbnail) {
+              jpegThumbnailBuffer = Buffer.from(imageMessage.jpegThumbnail);
+            }
+          } catch (err: any) {
+            this.logger?.warn?.(`[EVOLUTION][linkPreviewHQ] thumbnail-link upload failed: ${err?.message || err}`);
+          }
+        }
 
         linkPreview = {
           'canonical-url': src.canonicalUrl || src['canonical-url'] || src.url,
@@ -2361,22 +2379,8 @@ export class BaileysStartupService extends ChannelStartupService {
           title: src.title,
           description: src.description ?? '',
           jpegThumbnail: jpegThumbnailBuffer,
+          highQualityThumbnail,
         };
-
-        // Card grande no WhatsApp exige externalAdReply em contextInfo.
-        // Se veio imageUrl (URL pública) ou jpegThumbnail (buffer), monta o override.
-        if (src.imageUrl || jpegThumbnailBuffer) {
-          externalAdReplyOverride = {
-            title: src.title,
-            body: src.description ?? '',
-            mediaType: 1, // IMAGE
-            thumbnailUrl: src.imageUrl || src.thumbnailUrl || undefined,
-            thumbnail: jpegThumbnailBuffer,
-            sourceUrl: src.canonicalUrl || src['canonical-url'] || src.url,
-            renderLargerThumbnail: true,
-            showAdAttribution: false,
-          };
-        }
       } else {
         linkPreview = rawLinkPreview != false ? undefined : false;
       }
@@ -2435,7 +2439,6 @@ export class BaileysStartupService extends ChannelStartupService {
           null,
           group?.ephemeralDuration,
           undefined,
-          externalAdReplyOverride,
           // group?.participants,
         );
       } else {
@@ -2459,7 +2462,6 @@ export class BaileysStartupService extends ChannelStartupService {
           null,
           undefined,
           contextInfo,
-          externalAdReplyOverride,
         );
       }
 
