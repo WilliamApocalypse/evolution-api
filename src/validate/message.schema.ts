@@ -71,7 +71,22 @@ export const textMessageSchema: JSONSchema7 = {
   properties: {
     number: { ...numberDefinition },
     text: { type: 'string' },
-    linkPreview: { type: 'boolean' },
+    linkPreview: {
+  oneOf: [
+    { type: 'boolean' },
+    {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        description: { type: 'string' },
+        canonicalUrl: { type: 'string' },
+        matchedText: { type: 'string' },
+        jpegThumbnail: { type: 'string' },
+      },
+      additionalProperties: true,
+    },
+  ],
+},
     delay: {
       type: 'integer',
       description: 'Enter a value in milliseconds',
