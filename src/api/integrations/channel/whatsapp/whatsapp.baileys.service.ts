@@ -2338,7 +2338,26 @@ export class BaileysStartupService extends ChannelStartupService {
         }
       }
 
-      const linkPreview = options?.linkPreview != false ? undefined : false;
+      const rawLinkPreview: any = options?.linkPreview;
+let linkPreview: any;
+if (rawLinkPreview && typeof rawLinkPreview === 'object') {
+  const src = rawLinkPreview;
+  const thumb = src.jpegThumbnail || src.thumbnail;
+  linkPreview = {
+    'canonical-url': src.canonicalUrl || src['canonical-url'] || src.url,
+    'matched-text': src.matchedText || src['matched-text'] || src.canonicalUrl || src.url,
+    title: src.title,
+    description: src.description ?? '',
+    jpegThumbnail: thumb
+      ? (Buffer.isBuffer(thumb)
+          ? thumb
+          : Buffer.from(String(thumb).replace(/^data:image\/[^;]+;base64,/, ''), 'base64'))
+      : undefined,
+  };
+} else {
+  linkPreview = rawLinkPreview != false ? undefined : false;
+}
+
 
       let quoted: WAMessage;
 
