@@ -549,7 +549,7 @@ export class BaileysStartupService extends ChannelStartupService {
 
       return webMessageInfo[0].message;
     } catch {
-      return { conversation: '' };
+      return undefined;
     }
   }
 
