@@ -260,6 +260,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
   public phoneNumber: string;
 
+  private pairingCodeSocket: WASocket | undefined;
+
   public get connectionStatus() {
     return this.stateConnection;
   }
@@ -325,6 +327,7 @@ export class BaileysStartupService extends ChannelStartupService {
   public get qrCode(): wa.QrCode {
     return {
       pairingCode: this.instance.qrcode?.pairingCode,
+      pairingCodeError: this.instance.qrcode?.pairingCodeError,
       code: this.instance.qrcode?.code,
       base64: this.instance.qrcode?.base64,
       count: this.instance.qrcode?.count,
@@ -372,11 +375,29 @@ export class BaileysStartupService extends ChannelStartupService {
         color: { light: '#ffffff', dark: color },
       };
 
-      if (this.phoneNumber) {
-        await delay(1000);
-        this.instance.qrcode.pairingCode = await this.client.requestPairingCode(this.phoneNumber);
-      } else {
+      if (!this.phoneNumber) {
         this.instance.qrcode.pairingCode = null;
+        this.instance.qrcode.pairingCodeError = undefined;
+      } else if (this.pairingCodeSocket !== this.client) {
+        // Request the pairing code once per socket: QR codes rotate every ~45s,
+        // and asking WhatsApp for a new code on every rotation replaces the code
+        // while the user is typing it and eventually triggers rate-overlimit (429).
+        const socket = this.client;
+        this.pairingCodeSocket = socket;
+
+        await delay(1000);
+
+        let pairingCodeError: string | undefined;
+
+        const pairingCode = await socket.requestPairingCode(this.phoneNumber).catch((error) => {
+          pairingCodeError = error?.message ?? 'refused';
+          return null;
+        });
+
+        if (this.client === socket) {
+          this.instance.qrcode.pairingCode = pairingCode;
+          this.instance.qrcode.pairingCodeError = pairingCodeError;
+        }
       }
 
       qrcode.toDataURL(qr, optsQrcode, (error, base64) => {
@@ -389,7 +410,7 @@ export class BaileysStartupService extends ChannelStartupService {
         this.instance.qrcode.code = qr;
 
         this.sendDataWebhook(Events.QRCODE_UPDATED, {
-          qrcode: { instance: this.instance.name, pairingCode: this.instance.qrcode.pairingCode, code: qr, base64 },
+          qrcode: { instance: this.instance.name, pairingCode: this.instance.qrcode.pairingCode, pairingCodeError: this.instance.qrcode.pairingCodeError, code: qr, base64 },
         });
 
         if (this.configService.get<Chatwoot>('CHATWOOT').ENABLED && this.localChatwoot?.enabled) {
@@ -397,7 +418,7 @@ export class BaileysStartupService extends ChannelStartupService {
             Events.QRCODE_UPDATED,
             { instanceName: this.instance.name, instanceId: this.instanceId },
             {
-              qrcode: { instance: this.instance.name, pairingCode: this.instance.qrcode.pairingCode, code: qr, base64 },
+              qrcode: { instance: this.instance.name, pairingCode: this.instance.qrcode.pairingCode, pairingCodeError: this.instance.qrcode.pairingCodeError, code: qr, base64 },
             },
           );
         }
@@ -574,6 +595,8 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private async createClient(number?: string): Promise<WASocket> {
+    this.instance.qrcode.pairingCode = null;
+    this.instance.qrcode.pairingCodeError = undefined;
     this.instance.authState = await this.defineAuthState();
 
     const session = this.configService.get<ConfigSessionPhone>('CONFIG_SESSION_PHONE');
